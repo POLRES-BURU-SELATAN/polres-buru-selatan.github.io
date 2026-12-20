@@ -1,0 +1,67 @@
+name: Portal Polres Buru Selatan
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Siapkan beranda, ikon dan peta situs
+        shell: bash
+        run: |
+          node <<'JS'
+          const fs = require('node:fs');
+          const assert = require('node:assert/strict');
+          const html = fs.readFileSync('index.html','utf8');
+          const base = 'https://polres-buru-selatan.github.io/';
+          const src = html.match(/<img id="portal-emblem"[^>]*src="data:image\/png;base64,([A-Za-z0-9+/=]+)"/);
+          assert(src, 'Logo PNG di beranda tidak ditemukan');
+          const png = Buffer.from(src[1], 'base64');
+          assert.equal(png.readUInt32BE(0), 0x89504e47);
+          assert.equal(png.readUInt32BE(16), 192);
+          assert.equal(png.readUInt32BE(20), 192);
+          assert(html.includes('rel="canonical" href="'+base+'"'));
+          assert(html.includes('rel="icon" href="'+base+'favicon.png"'));
+          fs.mkdirSync('public', {recursive:true});
+          fs.writeFileSync('public/index.html', html);
+          fs.writeFileSync('public/favicon.png', png);
+          const ico = Buffer.alloc(22);
+          ico.writeUInt16LE(1,2);
+          ico.writeUInt16LE(1,4);
+          ico[6]=ico[7]=192;
+          ico.writeUInt16LE(1,10);
+          ico.writeUInt16LE(32,12);
+          ico.writeUInt32LE(png.length,14);
+          ico.writeUInt32LE(22,18);
+          fs.writeFileSync('public/favicon.ico',Buffer.concat([ico,png]));
+          const map = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>'+base+'</loc></url></urlset>\n';
+          fs.writeFileSync('public/sitemap.xml', map);
+          fs.writeFileSync('public/robots.txt','User-agent: *\nAllow: /\nSitemap: '+base+'sitemap.xml\n');
+          JS
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Terbitkan portal
+        id: deployment
+        uses: actions/deploy-pages@v4
