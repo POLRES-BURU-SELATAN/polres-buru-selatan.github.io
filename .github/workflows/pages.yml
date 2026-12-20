@@ -44,9 +44,28 @@ jobs:
           ico.writeUInt32LE(png.length,14);
           ico.writeUInt32LE(22,18);
           fs.writeFileSync('public/favicon.ico',Buffer.concat([ico,png]));
-          const map = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>'+base+'</loc></url></urlset>\n';
-          fs.writeFileSync('public/sitemap.xml', map);
-          fs.writeFileSync('public/robots.txt','User-agent: *\nAllow: /\nSitemap: '+base+'sitemap.xml\n');
+          // Kedua format hanya memuat beranda kanonis, tanpa URL admin atau fragmen.
+          const canonical = html.match(/<link rel="canonical" href="([^"]+)"/)[1];
+          assert.equal(canonical, base);
+          const xml = [
+            '<?xml version="1.0" encoding="UTF-8"?>',
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+            '  <url>',
+            '    <loc>'+canonical+'</loc>',
+            '  </url>',
+            '</urlset>',
+            ''
+          ].join('\n');
+          fs.writeFileSync('public/sitemap.xml', xml);
+          fs.writeFileSync('public/sitemap.txt', canonical+'\n', 'utf8');
+          const maps = ['sitemap.xml','sitemap.txt'];
+          const robots = ['User-agent: *','Allow: /','',...maps.map(file=>'Sitemap: '+base+file),''];
+          fs.writeFileSync('public/robots.txt', robots.join('\n'));
+          for (const file of maps) {
+            const content = fs.readFileSync('public/'+file, 'utf8');
+            assert(content.includes(canonical));
+            assert(!content.includes('#') && !content.includes('/admin'));
+          }
           JS
       - uses: actions/upload-pages-artifact@v3
         with:
